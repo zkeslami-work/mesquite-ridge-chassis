@@ -1,0 +1,31 @@
+{
+  "name": "mesquite-spike-whoami",
+  "description": "Spike S3 for the Mesquite Ridge prototype. Returns what the Glia Function sees when a GVA calls a tool, including _request_metadata. Delete after M0.",
+  "type": "custom",
+  "destination": "function",
+  "destination_config": {
+    "function_id": "${FUNCTION_ID}"
+  },
+  "path": "ext/mesquite/spike/whoami",
+  "method": "POST",
+  "external_configuration_ids": [],
+  "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "note": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Any short text. The function echoes it back."
+      }
+    }
+  },
+  "output": {
+    "type": "object"
+  },
+  "base_roles": [
+    "operator",
+    "manager",
+    "super_manager"
+  ]
+}

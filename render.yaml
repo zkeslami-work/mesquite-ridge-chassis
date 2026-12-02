@@ -1,0 +1,29 @@
+# Render Blueprint for the Mesquite Ridge chassis: one free web service.
+#
+# Free web services stop after 15 minutes without inbound traffic, and lose local files when they
+# stop or redeploy. An uptime monitor that calls /healthz every 10 minutes keeps it running.
+# The SQLite store still resets on every deploy.
+#
+# The service reads its public origin from RENDER_EXTERNAL_URL, which Render sets.
+# Render asks for the sync: false values once, when the Blueprint is first created.
+
+services:
+  - type: web
+    name: mesquite-ridge-cu
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_PATH
+        value: data/chassis.sqlite
+      - key: CONSOLE_TOKEN
+        generateValue: true
+      - key: TEST_PA_AGENT_JSON
+        sync: false
+      - key: TEST_PA_JWKS_JSON
+        sync: false

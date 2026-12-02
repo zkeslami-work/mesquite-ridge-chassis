@@ -1,0 +1,28 @@
+{
+  "name": "mesquite-ridge-chassis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Muse to Mesquite Ridge CU to Glia GVA prototype chassis (Personal Agent Protocol 1.0)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "pa": "node test/pa/run.ts",
+    "validate": "node .tools/personal-agent-protocol/kit/company/validate/index.ts",
+    "spike": "node --env-file-if-exists=.env scripts/spike/glia.ts",
+    "spike:s2": "node --env-file-if-exists=.env scripts/spike/s2-chat.ts",
+    "spike:s3-deploy": "scripts/spike/deploy-whoami.sh"
+  },
+  "dependencies": {
+    "jose": "^6.2.19"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
