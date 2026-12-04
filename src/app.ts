@@ -156,17 +156,19 @@ export function createApp(deps: AppDeps): App {
         return sendText(res, 200, consolePage(store, url.searchParams.get("c")), "text/html; charset=utf-8");
       }
 
-      // Website.
-      if (method === "GET" && pathname === "/healthz") {
+      // Website. These pages also answer HEAD, which uptime monitors send. Node drops the body
+      // of a HEAD response on its own.
+      const read = method === "GET" || method === "HEAD";
+      if (read && pathname === "/healthz") {
         status = 200;
         return sendJson(res, 200, { ok: true });
       }
-      if (method === "GET" && (pathname === "/" || pathname === "/index.html")) {
+      if (read && (pathname === "/" || pathname === "/index.html")) {
         status = 200;
         return sendText(res, 200, readFileSync(join(publicDir, "index.html"), "utf8"), "text/html; charset=utf-8");
       }
       const help = pathname.match(/^\/help\/([a-z-]+)$/);
-      if (method === "GET" && help) {
+      if (read && help) {
         const html = helpPageHtml(help[1]);
         if (html) {
           status = 200;

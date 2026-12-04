@@ -27,6 +27,14 @@ describe("discovery", () => {
   it("returns 404 for protected resource metadata while there is no issuer", async () => {
     assert.equal((await fetch(`${h.origin}/.well-known/oauth-protected-resource`)).status, 404);
   });
+
+  it("answers HEAD on the health check and home page, as uptime monitors send it", async () => {
+    for (const path of ["/healthz", "/"]) {
+      const r = await fetch(`${h.origin}${path}`, { method: "HEAD" });
+      assert.equal(r.status, 200, path);
+      assert.equal(await r.text(), "", `${path} has no body`);
+    }
+  });
 });
 
 describe("conversations", () => {
