@@ -20,7 +20,7 @@ Zach -> Muse --PAP--> this service --Glia Interactions API--> GVAs --tools--> th
 | M0 spike scripts for Glia | Built. Not yet run against Glia |
 | Bridge to Glia (M2), sign-in (M3), mock core (M4) | Not built |
 | The three use cases (M5 to M7), front desk routing (M8) | Not built |
-| Render service, GitHub repo | Not created. Nothing is pushed |
+| Render service, GitHub repo | Live at mesquite-ridge-cu.onrender.com, from the private repo. Glia webhook receiver at `/glia/webhooks` |
 
 Each milestone adds its own setup steps to this file when it lands, so every step here has been run at least once.
 
@@ -35,7 +35,7 @@ Each milestone adds its own setup steps to this file when it lands, so every ste
 | A free uptime monitor, such as UptimeRobot | Keeping the free service awake | uptimerobot.com |
 | Glia Hub admin rights on the demo site | Queues, teams, GVAs, workflows | You have these |
 | The site ID | Every Glia call | Glia Hub |
-| A site API key | The visitor side: spike S2 and the bridge | Glia Hub, as an admin |
+| A service credential API key | The visitor side: spikes S2 and S2b, and the bridge | Admin Console, Access Management, Service Credentials. Give it a policy with the Integrate Mobile SDKs permission group |
 | An operator API key | Glia Functions and GIG: spike S3 and M4 | Glia Hub, as an admin |
 | Muse, with PAP on | The personal agent | Your Muse account |
 
@@ -233,7 +233,8 @@ Variant: "I think my card was stolen." The GVA offers a person, and the conversa
 | `npm run typecheck` | Checks types |
 | `npm run validate -- check https://<host> --milestone interfaces` | Runs the PAP validator against a host |
 | `npm run pa -- signed-out --origin https://<host>` | Runs the scripted test agent |
-| `npm run spike:s2 -- --text "..."` | Spike S2: one chat with a GVA through Glia |
+| `npm run spike:s2 -- --text "..."` | Spike S2: one chat with a GVA through the Interactions API. Production refuses its state socket |
+| `npm run spike:s2b -- --text "..."` | Spike S2b: one chat with a GVA through the older engagement API, with webhooks to the service |
 | `npm run spike:s3-deploy` | Spike S3: deploys the `whoami` Function and its GIG endpoint |
 | `npm run spike -- call GET /some/path --auth <saved token>` | One raw Glia call, printed and logged with secrets hidden |
 

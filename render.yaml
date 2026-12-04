@@ -27,3 +27,7 @@ services:
         sync: false
       - key: TEST_PA_JWKS_JSON
         sync: false
+      # Glia sends this in a header on engagement webhooks. Add it on the Environment page, because
+      # Render prompts for sync: false values only when it first creates a service.
+      - key: GLIA_WEBHOOK_SECRET
+        sync: false

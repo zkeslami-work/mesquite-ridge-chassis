@@ -29,6 +29,11 @@ export interface Config {
   testPaJwksJson: string;
   /** Longest `wait` the conversation endpoint holds a request, in seconds. */
   maxWaitSeconds: number;
+  /**
+   * Shared secret Glia sends in the x-mesquite-webhook-secret header on engagement webhooks.
+   * Queue tickets register it. Empty turns the receiver off.
+   */
+  gliaWebhookSecret: string;
 }
 
 function list(value: string | undefined): string[] {
@@ -70,6 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     testPaAgentJson: env.TEST_PA_AGENT_JSON ?? "",
     testPaJwksJson: env.TEST_PA_JWKS_JSON ?? "",
     maxWaitSeconds: Number(env.MAX_WAIT_SECONDS ?? 25),
+    gliaWebhookSecret: env.GLIA_WEBHOOK_SECRET ?? "",
     ...overrides,
   };
 }

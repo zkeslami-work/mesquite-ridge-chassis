@@ -52,7 +52,9 @@ GIG is the Glia Integrations Gateway. It exposes a tool endpoint and forwards ea
 
 ## How the bridge maps PAP to Glia
 
-This table uses Glia's own API docs, read on 2026-12-02. [spike-results.md](spike-results.md) lists the sources. Spike S2 confirms it live.
+This table uses Glia's own API docs, read on 2026-12-02. [spike-results.md](spike-results.md) lists the sources.
+
+Spike S2 showed on 2026-12-04 that production refuses the state socket, so this route cannot work there today. The bridge will use Glia's older engagement API instead: a queue ticket with webhooks, chat messages, and the transcript (spike S2b). This table gets rewritten once S2b passes.
 
 | PAP side | Bridge does | Glia side |
 |---|---|---|

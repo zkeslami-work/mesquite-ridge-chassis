@@ -44,7 +44,7 @@ These answers come from documents, not from a live run. The spikes still have to
 | Spike | You need |
 |---|---|
 | S1 | The Render service running (README setup steps 1 to 5) and Muse |
-| S2 | A site API key, the site ID, and the ID of a queue staffed by a GVA |
+| S2 | A service credential API key, the site ID, and the ID of a queue staffed by a GVA |
 | S3 | S2 passing, an operator API key, and a test GVA whose workflows you can edit |
 | S4 | S2 passing, and two test GVAs on two new test queues |
 
@@ -78,7 +78,7 @@ Go: Muse starts a conversation and shows the test agent's reply. No-go: Muse ref
 
 ## S2: a server chats with a GVA
 
-1. Fill `GLIA_SITE_ID`, `GLIA_SITE_KEY_ID`, `GLIA_SITE_KEY_SECRET` and `GLIA_GVA_QUEUE_ID` in `.env`. The queue can be the one the demo page's GVA staffs. A chat changes no settings, but it shows in that queue's reporting.
+1. Fill `GLIA_SITE_ID`, `GLIA_SERVICE_KEY_ID`, `GLIA_SERVICE_KEY_SECRET` and `GLIA_GVA_QUEUE_ID` in `.env`. The key comes from a service credential in Admin Console, Access Management, Service Credentials. Its secret starts with `glu_`. Give the credential a policy with the Integrate Mobile SDKs permission group, which grants `visitors:create`. Glia replaced site API keys with service credentials, and site keys stop working after 2026-12-31. The queue can be the one the demo page's GVA staffs. A chat changes no settings, but it shows in that queue's reporting.
 2. Run:
    ```bash
    npm run spike:s2 -- --text "What are your branch hours?" --text "What is your savings rate?"
@@ -89,10 +89,10 @@ The first run makes a visitor. Glia keeps each visitor for good, so later runs r
 
 | Check | Question | Result | Evidence |
 |---|---|---|---|
-| S2.1 | A site API key gives a site token | | |
-| S2.2 | `POST /visitors` gives a visitor id and token | | |
-| S2.3 | `connectors-web-chat` is on for the account | | |
-| S2.4 | The state socket opens and the join succeeds | | |
+| S2.1 | A service credential key gives a bearer token | Pass, 2026-12-04 | `POST /operator_authentication/tokens` answered 200 |
+| S2.2 | `POST /visitors` gives a visitor id and token | Pass, 2026-12-04 | 200, with `site_id` in the body. It answered 403 until the credential had a policy granting `visitors:create` |
+| S2.3 | `connectors-web-chat` is on for the account | Pass, 2026-12-04 | The flag value is `true` |
+| S2.4 | The state socket opens and the join succeeds | Fail, 2026-12-04 | The socket opens, but every join answers `{"reason":"unavailable"}`, over five connects in 15 seconds with a new ticket each time. Glia's state socket docs say `unavailable` means the server cannot serve state yet, and to retry. It did not clear, so production does not serve this socket today. S2.5 onward did not run |
 | S2.5 | Inbound answers `202` with an interaction id | | |
 | S2.6 | The visitor gets a chat connection in a room | | |
 | S2.7 | The room socket join succeeds | | |
@@ -102,6 +102,31 @@ The first run makes a visitor. Glia keeps each visitor for good, so later runs r
 | S2.11 | Does the GVA send typing events? | | |
 | S2.12 | A new connection replays every message | | |
 | S2.13 | `leave` ends the visitor's part | | |
+
+## S2b: the same chat through Glia's older engagement API
+
+S2 stopped at S2.4, because production refuses the state socket. S2b tries the older route from Glia's API reference: a queue ticket puts the visitor in the GVA queue, then chat messages go to the engagement. The chat message and transcript calls are deprecated and work until 2028-01-01.
+
+S2b needs `GLIA_WEBHOOK_SECRET` with the same value in `.env` and on Render, and `CONSOLE_TOKEN` in `.env` copied from Render. The queue ticket registers webhooks to the service's `/glia/webhooks`, and the script reads them back from `/dev/glia-events`. Each run makes a new visitor.
+
+```bash
+npm run spike:s2b -- --text "How do I download the Card Suite Lite App"
+```
+
+| Check | Question | Result | Evidence |
+|---|---|---|---|
+| S2b.1 | A service credential key gives a bearer token | Pass, 2026-12-04 | 200 |
+| S2b.2 | `POST /visitors` gives a visitor | Pass, 2026-12-04 | 200 |
+| S2b.3 | `POST /queue_tickets` puts the visitor in the GVA queue | Pass, 2026-12-04 | 201, state `enqueued`. The ticket's `visitor_authentication` holds `Bearer ` with no token, which Glia refuses. The visitor token works for later calls |
+| S2b.4 | The ticket gets an engagement id | Fail, 2026-12-04 | States went `enqueued`, `request_sent`, `finished` in 5 seconds, with `engagement_id` still null, and it stayed null a minute later. `finished` most likely means the GVA accepted. Glia's API reference lists the engagement id in the `engagement.start` webhook, so the next run registers webhooks to the service |
+| S2b.5 | `PUT chat_messages` accepts the visitor message | Not run | |
+| S2b.6 | The GVA replies, read from the transcript | Not run | |
+| S2b.7 | How a GVA message is marked | Not run | |
+| S2b.8 | `PATCH /engagements/{id}` with `action: end` ends it | Not run | |
+
+Two test engagements from these runs may still be open with the GVA, because the script never learned their ids. They end on the GVA's own timeout, or from Glia Hub.
+
+The service now has that receiver at `/glia/webhooks`. The bridge uses the same one.
 
 ## S3: which conversation a tool serves
 

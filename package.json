@@ -16,6 +16,7 @@
     "validate": "node .tools/personal-agent-protocol/kit/company/validate/index.ts",
     "spike": "node --env-file-if-exists=.env scripts/spike/glia.ts",
     "spike:s2": "node --env-file-if-exists=.env scripts/spike/s2-chat.ts",
+    "spike:s2b": "node --env-file-if-exists=.env scripts/spike/s2b-engagement.ts",
     "spike:s3-deploy": "scripts/spike/deploy-whoami.sh"
   },
   "dependencies": {

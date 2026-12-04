@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "./config.ts";
 import { consoleAuthorized, consoleData, consolePage, conversationData } from "./console.ts";
+import { parseGliaEvent, WEBHOOK_SECRET_HEADER, webhookAuthorized } from "./glia/webhooks.ts";
 import { header, HttpError, readJsonBody, sendJson, sendText } from "./http.ts";
 import { ConversationService, parseWait, type CompanyAgent } from "./poppy/conversations.ts";
 import type { JsonFetcher } from "./poppy/metadata.ts";
@@ -71,7 +72,9 @@ export function createApp(deps: AppDeps): App {
         ? "poppy"
         : pathname.startsWith("/dev/")
           ? "dev"
-          : null;
+          : pathname.startsWith("/glia/")
+            ? "glia"
+            : null;
 
     try {
       // Discovery (section 3). No Session header on these requests.
@@ -125,6 +128,51 @@ export function createApp(deps: AppDeps): App {
         session = verified.session;
         status = 200;
         return sendJson(res, 200, tasksDocument(config), { "cache-control": "public, max-age=300" });
+      }
+
+      // Glia engagement webhooks, from the older engagement API. Queue tickets register this URL with
+      // the secret header, and engagement.start is the only place Glia gives a new engagement's id.
+      if (pathname === "/glia/webhooks" && method === "POST") {
+        if (!config.gliaWebhookSecret) {
+          status = 404;
+          return sendJson(res, 404, { error: "not_found" });
+        }
+        if (!webhookAuthorized(config.gliaWebhookSecret, header(req, WEBHOOK_SECRET_HEADER))) {
+          status = 401;
+          detail = "webhook secret missing or wrong";
+          return sendJson(res, 401, { error: "unauthorized" });
+        }
+        const { value } = await readJsonBody(req);
+        const event = parseGliaEvent(value);
+        const stored = store.addGliaEvent(event);
+        status = 200;
+        detail = stored ? event.event_type : `${event.event_type} (repeat)`;
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // Stored Glia events, read by the spike scripts. Needs the console password.
+      if (method === "GET" && pathname === "/dev/glia-events") {
+        if (!consoleAuthorized(config, req)) {
+          status = 401;
+          return sendText(res, 401, "Needs the CONSOLE_TOKEN as the password.", "text/plain", { "www-authenticate": 'Basic realm="console"' });
+        }
+        const rows = store.gliaEvents({
+          visitorId: url.searchParams.get("visitor_id") ?? undefined,
+          engagementId: url.searchParams.get("engagement_id") ?? undefined,
+          afterSeq: Number(url.searchParams.get("after") ?? 0) || 0,
+        });
+        status = 200;
+        return sendJson(res, 200, {
+          events: rows.map((r) => ({
+            seq: r.seq,
+            event_id: r.event_id,
+            received_at: r.received_at,
+            event_type: r.event_type,
+            engagement_id: r.engagement_id,
+            visitor_id: r.visitor_id,
+            payload: JSON.parse(r.payload_json),
+          })),
+        });
       }
 
       // The validator's test Personal Agent identity, for scripted tests (plan: Verification 3).

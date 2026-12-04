@@ -18,7 +18,10 @@
 //                  reuses the one saved in data/spike/state.json.
 //   --keep         do not leave the interaction at the end.
 //
-// Needs GLIA_SITE_ID, GLIA_SITE_KEY_ID and GLIA_SITE_KEY_SECRET (a site API key) in the environment.
+// Needs GLIA_SITE_ID, GLIA_SERVICE_KEY_ID and GLIA_SERVICE_KEY_SECRET in the environment. The key is
+// a service credential API key (secret starts with glu_). Glia replaced site API keys with service
+// credentials, and site keys stop working after 2026-12-31. The credential needs a policy that
+// grants visitors:create on the site.
 // Writes a redacted summary to data/spike/s2-<time>.json and every call to data/spike/log.jsonl.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -234,13 +237,18 @@ async function run(args: Args): Promise<void> {
   if (!args.queue) throw new Stop("Set GLIA_GVA_QUEUE_ID in .env or pass --queue.");
   const state = loadState();
 
-  console.log("1. Site token");
-  const site = await glia("POST", "/sites/tokens", { headers: { accept: VND }, body: { api_key_id: env("GLIA_SITE_KEY_ID"), api_key_secret: env("GLIA_SITE_KEY_SECRET") } });
-  must(ok2xx(site.status) && !!site.body?.access_token, "S2.1", "A site API key gives a site token", `HTTP ${site.status}`);
-  const siteToken: string = site.body.access_token;
+  console.log("1. Service credential token");
+  // A service credential authenticates like a user API key. Its token is account-level, valid 1 hour.
+  const service = await glia("POST", "/operator_authentication/tokens", {
+    headers: { accept: VND },
+    body: { api_key_id: env("GLIA_SERVICE_KEY_ID"), api_key_secret: env("GLIA_SERVICE_KEY_SECRET") },
+  });
+  must(ok2xx(service.status) && !!service.body?.token, "S2.1", "A service credential key gives a bearer token", `HTTP ${service.status}`);
+  const serviceToken: string = service.body.token;
 
   async function newVisitor(): Promise<void> {
-    const v = await glia("POST", "/visitors", { token: siteToken, body: { site_id: siteId, visitor_capabilities: { cobrowsing: false, files: { accept: false } } } });
+    // With a user or service token, site_id in the body picks the site. Needs visitors:create.
+    const v = await glia("POST", "/visitors", { token: serviceToken, headers: { accept: VND }, body: { site_id: siteId, visitor_capabilities: { cobrowsing: false, files: { accept: false } } } });
     must(ok2xx(v.status) && !!v.body?.id && !!v.body?.access_token, "S2.2", "POST /visitors gives a visitor id and token", `HTTP ${v.status}`);
     state["s2.visitor_id"] = v.body.id;
     state["s2.visitor_access_token"] = v.body.access_token;
@@ -265,20 +273,33 @@ async function run(args: Args): Promise<void> {
   must(ok2xx(flag.status) && enabled === true, "S2.3", "connectors-web-chat is on for this account", `HTTP ${flag.status}, value ${JSON.stringify(enabled)}`);
 
   console.log("4. State socket");
-  const stateTicket = await glia("POST", "/api/v2/interactions/state/auth-tickets", { token });
-  must(ok2xx(stateTicket.status) && !!stateTicket.body?.ticket, "S2.4a", "State socket ticket", `HTTP ${stateTicket.status}`);
   let interactionId: string | null = null;
-  const stateSocket = await PhoenixSocket.open("state", stateTicket.body.websocket_url, { ticket: stateTicket.body.ticket });
-  stateSocket.on((m) => {
-    if (m.topic !== "interactions") return;
-    if (m.event === "full") onState(m.payload, () => interactionId);
-    if (m.event === "outcome") {
-      summary.outcomes.push(redact(m.payload));
-      console.log(`     outcome ${JSON.stringify(redact(m.payload))}`);
-    }
-  });
-  // Join only. The state channel takes no client messages: one closes every state socket of this visitor.
-  const stateJoin = await stateSocket.join("interactions", { target: { kind: "external", id: visitorId }, version: "v0", patch: false });
+  // Glia's docs: a join can answer reason "unavailable" when that server cannot serve state yet.
+  // The fix they give is to wait a few seconds and join or connect again. Each attempt connects
+  // again with a new ticket, because a ticket is spent by the connect that uses it.
+  async function openStateSocket(): Promise<{ socket: PhoenixSocket; join: Awaited<ReturnType<PhoenixSocket["join"]>> }> {
+    const ticket = await glia("POST", "/api/v2/interactions/state/auth-tickets", { token });
+    must(ok2xx(ticket.status) && !!ticket.body?.ticket, "S2.4a", "State socket ticket", `HTTP ${ticket.status}`);
+    const socket = await PhoenixSocket.open("state", ticket.body.websocket_url, { ticket: ticket.body.ticket });
+    socket.on((m) => {
+      if (m.topic !== "interactions") return;
+      if (m.event === "full") onState(m.payload, () => interactionId);
+      if (m.event === "outcome") {
+        summary.outcomes.push(redact(m.payload));
+        console.log(`     outcome ${JSON.stringify(redact(m.payload))}`);
+      }
+    });
+    // Join only. The state channel takes no client messages: one closes every state socket of this visitor.
+    const join = await socket.join("interactions", { target: { kind: "external", id: visitorId }, version: "v0", patch: false });
+    return { socket, join };
+  }
+  let { socket: stateSocket, join: stateJoin } = await openStateSocket();
+  for (let attempt = 2; attempt <= 5 && stateJoin.status !== "ok" && stateJoin.response?.reason === "unavailable"; attempt++) {
+    console.log(`     join answered unavailable, connecting again in 3 s (attempt ${attempt} of 5)`);
+    stateSocket.close();
+    await sleep(3000);
+    ({ socket: stateSocket, join: stateJoin } = await openStateSocket());
+  }
   must(stateJoin.status === "ok", "S2.4", "Join the interactions topic", JSON.stringify(redact(stateJoin.response)));
 
   try {

@@ -53,6 +53,17 @@ export interface EventRow {
   body_json: string;
 }
 
+/** One webhook event Glia sent about an engagement (the older engagement API). */
+export interface GliaEventRow {
+  seq: number;
+  received_at: string;
+  event_id: string;
+  event_type: string;
+  engagement_id: string | null;
+  visitor_id: string | null;
+  payload_json: string;
+}
+
 export interface TraceRow {
   seq: number;
   ts: string;
@@ -118,6 +129,17 @@ CREATE TABLE IF NOT EXISTS events (
   body_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_by_conversation ON events (conversation_id, seq);
+CREATE TABLE IF NOT EXISTS glia_events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  received_at TEXT NOT NULL,
+  event_id TEXT NOT NULL UNIQUE,
+  event_type TEXT NOT NULL,
+  engagement_id TEXT,
+  visitor_id TEXT,
+  payload_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS glia_events_by_engagement ON glia_events (engagement_id, seq);
+CREATE INDEX IF NOT EXISTS glia_events_by_visitor ON glia_events (visitor_id, seq);
 CREATE TABLE IF NOT EXISTS trace (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,
@@ -242,5 +264,35 @@ export class Store {
 
   recentTrace(limit = 200): TraceRow[] {
     return this.db.prepare("SELECT * FROM trace ORDER BY seq DESC LIMIT ?").all(limit) as unknown as TraceRow[];
+  }
+
+  /** Stores a Glia webhook event once. Returns false when Glia sent the same event_id again. */
+  addGliaEvent(row: Omit<GliaEventRow, "seq" | "received_at">): boolean {
+    const result = this.db
+      .prepare("INSERT OR IGNORE INTO glia_events (received_at, event_id, event_type, engagement_id, visitor_id, payload_json) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(this.now(), row.event_id, row.event_type, row.engagement_id, row.visitor_id, row.payload_json);
+    return Number(result.changes) > 0;
+  }
+
+  /**
+   * Glia events after `afterSeq`, oldest first. With a visitor id, also returns events for every
+   * engagement that visitor started, because chat message events carry no visitor id.
+   */
+  gliaEvents(filter: { visitorId?: string; engagementId?: string; afterSeq?: number; limit?: number }): GliaEventRow[] {
+    const after = filter.afterSeq ?? 0;
+    const limit = filter.limit ?? 200;
+    if (filter.engagementId) {
+      return this.db
+        .prepare("SELECT * FROM glia_events WHERE engagement_id = ? AND seq > ? ORDER BY seq LIMIT ?")
+        .all(filter.engagementId, after, limit) as unknown as GliaEventRow[];
+    }
+    if (filter.visitorId) {
+      return this.db
+        .prepare(
+          "SELECT * FROM glia_events WHERE seq > ? AND (visitor_id = ? OR engagement_id IN (SELECT engagement_id FROM glia_events WHERE visitor_id = ? AND engagement_id IS NOT NULL)) ORDER BY seq LIMIT ?",
+        )
+        .all(after, filter.visitorId, filter.visitorId, limit) as unknown as GliaEventRow[];
+    }
+    return this.db.prepare("SELECT * FROM glia_events WHERE seq > ? ORDER BY seq DESC LIMIT ?").all(after, limit) as unknown as GliaEventRow[];
   }
 }
