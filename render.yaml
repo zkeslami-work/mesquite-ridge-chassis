@@ -31,3 +31,17 @@ services:
       # Render prompts for sync: false values only when it first creates a service.
       - key: GLIA_WEBHOOK_SECRET
         sync: false
+      # The bridge (M2). Add these on the Environment page too. Without all of them the test agent
+      # answers instead of the GVA. README step 8 has the values.
+      - key: GLIA_API_BASE
+        value: https://api.glia.com
+      - key: GLIA_SITE_ID
+        sync: false
+      - key: GLIA_SERVICE_KEY_ID
+        sync: false
+      - key: GLIA_SERVICE_KEY_SECRET
+        sync: false
+      - key: GLIA_GVA_QUEUE_ID
+        sync: false
+      - key: GLIA_GVA_OPERATOR_IDS
+        sync: false

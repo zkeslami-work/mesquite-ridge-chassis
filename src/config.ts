@@ -34,6 +34,26 @@ export interface Config {
    * Queue tickets register it. Empty turns the receiver off.
    */
   gliaWebhookSecret: string;
+  /** Glia API origin, e.g. https://api.glia.com for production Americas. */
+  gliaApiBase: string;
+  /** The Glia site the bridge's visitors belong to. */
+  gliaSiteId: string;
+  /** Service credential API key id and secret (glu_...), with visitors:create on the site. */
+  gliaServiceKeyId: string;
+  gliaServiceKeySecret: string;
+  /** The queue a GVA staffs. Each PAP conversation opens a queue ticket here. */
+  gliaQueueId: string;
+  /** Operator ids that are GVAs. Any other operator in an engagement counts as a person. */
+  gliaGvaOperatorIds: string[];
+  /** "glia" or "echo". Empty picks glia when every Glia setting is present, else echo. */
+  agent: string;
+}
+
+/** True when the bridge has every setting it needs. */
+export function gliaConfigured(config: Config): boolean {
+  return Boolean(
+    config.gliaWebhookSecret && config.gliaApiBase && config.gliaSiteId && config.gliaServiceKeyId && config.gliaServiceKeySecret && config.gliaQueueId && config.gliaGvaOperatorIds.length > 0,
+  );
 }
 
 function list(value: string | undefined): string[] {
@@ -76,6 +96,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     testPaJwksJson: env.TEST_PA_JWKS_JSON ?? "",
     maxWaitSeconds: Number(env.MAX_WAIT_SECONDS ?? 25),
     gliaWebhookSecret: env.GLIA_WEBHOOK_SECRET ?? "",
+    gliaApiBase: (env.GLIA_API_BASE || "https://api.glia.com").replace(/\/+$/, ""),
+    gliaSiteId: env.GLIA_SITE_ID ?? "",
+    gliaServiceKeyId: env.GLIA_SERVICE_KEY_ID ?? "",
+    gliaServiceKeySecret: env.GLIA_SERVICE_KEY_SECRET ?? "",
+    gliaQueueId: env.GLIA_GVA_QUEUE_ID ?? "",
+    gliaGvaOperatorIds: list(env.GLIA_GVA_OPERATOR_IDS),
+    agent: env.AGENT ?? "",
     ...overrides,
   };
 }

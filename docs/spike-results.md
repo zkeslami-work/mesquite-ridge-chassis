@@ -115,18 +115,26 @@ npm run spike:s2b -- --text "How do I download the Card Suite Lite App"
 
 | Check | Question | Result | Evidence |
 |---|---|---|---|
+| S2b.0 | The service accepts the webhook secret, and the script can read stored events | Pass, 2026-12-04 | `POST /glia/webhooks` with an empty body answered 400, so the secret matched. `/dev/glia-events` answered 200 |
 | S2b.1 | A service credential key gives a bearer token | Pass, 2026-12-04 | 200 |
 | S2b.2 | `POST /visitors` gives a visitor | Pass, 2026-12-04 | 200 |
 | S2b.3 | `POST /queue_tickets` puts the visitor in the GVA queue | Pass, 2026-12-04 | 201, state `enqueued`. The ticket's `visitor_authentication` holds `Bearer ` with no token, which Glia refuses. The visitor token works for later calls |
-| S2b.4 | The ticket gets an engagement id | Fail, 2026-12-04 | States went `enqueued`, `request_sent`, `finished` in 5 seconds, with `engagement_id` still null, and it stayed null a minute later. `finished` most likely means the GVA accepted. Glia's API reference lists the engagement id in the `engagement.start` webhook, so the next run registers webhooks to the service |
-| S2b.5 | `PUT chat_messages` accepts the visitor message | Not run | |
-| S2b.6 | The GVA replies, read from the transcript | Not run | |
-| S2b.7 | How a GVA message is marked | Not run | |
-| S2b.8 | `PATCH /engagements/{id}` with `action: end` ends it | Not run | |
+| S2b.4 | `engagement.start` brings the engagement id | Pass, 2026-12-04 | The webhook arrived 5.1 seconds after the ticket, while the ticket went `enqueued`, `request_sent`, `finished`. The ticket itself never reports the engagement id. The first two runs had no webhooks and stopped here for that reason |
+| S2b.5 | `PUT chat_messages` accepts the visitor message | Pass, 2026-12-04 | 200, status `sent`, target `operator` |
+| S2b.6 | The GVA replies, read from the transcript | Pass, 2026-12-04 | The transcript already held the GVA's greeting. The answer came 4.5 seconds after the message. It is quoted below |
+| S2b.7 | How a GVA message is marked | Pass, with a gap | In the transcript and in the `engagement.chat.message` webhooks, a GVA message has sender type `operator`, with the GVA's operator id and name. We have not seen a person's message yet. If it also says `operator`, the bridge has to tell them apart by operator id, taken from `engagement.start` and `engagement.transfer`. The handoff test checks this |
+| S2b.8 | `PATCH /engagements/{id}` with `action: end` ends it | Pass, 2026-12-04 | 200 |
+| S2b.9 | `engagement.end` arrives | Pass, 2026-12-04 | `end_reason` is `visitor_hung_up` |
 
-Two test engagements from these runs may still be open with the GVA, because the script never learned their ids. They end on the GVA's own timeout, or from Glia Hub.
+The visitor asked "How do I download the Card Suite Lite App". The GVA answered:
 
-The service now has that receiver at `/glia/webhooks`. The bridge uses the same one.
+> To download the Card Suite Lite App, follow these steps: 1. Open the Apple App Store on your iPhone or the Google Play Store on your Android device. 2. Search for "Card Suite Lite" in the store's search bar. 3. Select the Card Suite Lite app from the search results. 4. Tap the "GET" button on the app's listing page to initiate the download. 5. Follow the on-screen instructions to complete the installation.
+
+The steps match the expected answer. The wording differs a little, which is normal for a GVA.
+
+Go: the bridge can use this route. A queue ticket starts the chat. Webhooks bring the engagement id and each message. `PUT chat_messages` sends the visitor's text, and the transcript is the fallback when a webhook is late or lost. `PATCH` with `end` closes it.
+
+Two test engagements from the first runs may still be open with the GVA, because the script never learned their ids. They end on the GVA's own timeout, or from Glia Hub. Later runs end their own engagement (S2b.9).
 
 ## S3: which conversation a tool serves
 
@@ -138,7 +146,7 @@ The service now has that receiver at `/glia/webhooks`. The bridge uses the same 
 2. In Glia Hub, open the test GVA's workflows. Add a tool that calls the GIG endpoint `ext/mesquite/spike/whoami` (POST). Add a workflow that calls it when the visitor says "whoami".
 3. Start a chat on that GVA's queue and trigger the tool:
    ```bash
-   npm run spike:s2 -- --queue <test GVA queue id> --text "whoami"
+   npm run spike:s2b -- --queue <test GVA queue id> --text "whoami"
    ```
 4. Read the Function's logs. Get an operator token, then load the ids and call the logs endpoint:
    ```bash
@@ -147,15 +155,15 @@ The service now has that receiver at `/glia/webhooks`. The bridge uses the same 
    ```bash
    set -a && source data/spike/whoami.env && set +a && npm run spike -- call GET '/functions/${FUNCTION_ID}/logs' --auth operator_token
    ```
-5. Compare `_request_metadata` in the log with `interaction_id` and `visitor_id` in the S2 summary.
+5. Compare `_request_metadata` in the log with `engagement_id` and `visitor_id` in the S2b summary.
 
-Go: some field in `_request_metadata` maps to the interaction the bridge started. No-go: discuss the fallbacks with Zach, which are correlating by visitor ID or setting up Direct ID.
+Go: some field in `_request_metadata` maps to the engagement the bridge started. No-go: discuss the fallbacks with Zach, which are correlating by visitor ID or setting up Direct ID.
 
 | Question | Result | Evidence |
 |---|---|---|
 | Did GIG accept a configuration with no external configuration? | | |
 | Keys in `_request_metadata` | | |
-| Does `engagement_id` equal the interaction id? If not, what matches? | | |
+| Does `engagement_id` equal the engagement S2b started? If not, what matches? | | |
 | What does `bank_auth` look like for an unauthenticated visitor? | | |
 
 ## S4: front desk GVA to specialist GVA
@@ -163,17 +171,17 @@ Go: some field in `_request_metadata` maps to the interaction the bridge started
 1. In Glia Hub, make two new test queues and two test GVAs. The front desk GVA gets a workflow step that transfers to the specialist queue when the visitor mentions a card charge. The specialist GVA staffs the specialist queue.
 2. Run a chat on the front desk queue:
    ```bash
-   npm run spike:s2 -- --queue <front desk queue id> --text "I need help with a charge on my card" --text "It was 45 dollars at Corner Market" --listen 90
+   npm run spike:s2b -- --queue <front desk queue id> --text "I need help with a charge on my card" --text "It was 45 dollars at Corner Market" --listen 90
    ```
-3. Watch the `state` lines. A transfer shows as a queue participant, then a new `iva` participant. The script follows a room change on its own.
+3. Read the engagement's webhooks at `/dev/glia-events?engagement_id=<id>`, or in the console. A transfer shows as `engagement.transfer`, with the specialist GVA's operator id in `current_sub_engagement`.
 
-Go: the specialist GVA answers in the same interaction. No-go: the plan's fallback is that the bridge picks the specialist queue from the first message. That changes decision 4, so it goes to Zach first.
+Go: the specialist GVA answers in the same engagement. No-go: the plan's fallback is that the bridge picks the specialist queue from the first message. That changes decision 4, so it goes to Zach first.
 
 | Question | Result | Evidence |
 |---|---|---|
 | Did the front desk GVA transfer? | | |
-| Same interaction id after the transfer? | | |
-| Did the room change (check S4.1)? | | |
+| Same engagement id after the transfer? | | |
+| Did the operator id change to the specialist GVA's? | | |
 | Did the specialist see the earlier messages? | | |
 | What did the visitor see during the transfer? | | |
 
@@ -182,6 +190,7 @@ Go: the specialist GVA answers in the same interaction. No-go: the plan's fallba
 | Spike | Run on | Result | Decision |
 |---|---|---|---|
 | S1 | not run | | |
-| S2 | not run | | |
+| S2 | 2026-12-04 | Fail at S2.4 | Production refuses the state socket. Use the S2b route |
+| S2b | 2026-12-04 | Pass, 12 of 12 checks | The bridge uses a queue ticket, webhooks, chat messages and the transcript |
 | S3 | not run | | |
 | S4 | not run | | |

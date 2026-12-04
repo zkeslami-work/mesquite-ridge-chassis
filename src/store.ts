@@ -64,6 +64,28 @@ export interface GliaEventRow {
   payload_json: string;
 }
 
+/**
+ * The bridge's link from a PAP conversation to its Glia visitor and engagement. The visitor token
+ * and secret reach only that one visitor. They live here so the token can be renewed.
+ */
+export interface GliaLinkRow {
+  conversation_id: string;
+  visitor_id: string;
+  visitor_token: string;
+  visitor_secret: string;
+  queue_ticket_id: string | null;
+  engagement_id: string | null;
+  operator_id: string | null;
+  /** queued, engaged, ended or failed. */
+  status: "queued" | "engaged" | "ended" | "failed";
+  /** "drop" when the conversation started with a message, "forward" for a Direct Conversation. */
+  greeting: "drop" | "forward";
+  /** Glia's timestamp of the first visitor message. GVA messages before it are the greeting. */
+  first_sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TraceRow {
   seq: number;
   ts: string;
@@ -140,6 +162,25 @@ CREATE TABLE IF NOT EXISTS glia_events (
 );
 CREATE INDEX IF NOT EXISTS glia_events_by_engagement ON glia_events (engagement_id, seq);
 CREATE INDEX IF NOT EXISTS glia_events_by_visitor ON glia_events (visitor_id, seq);
+CREATE TABLE IF NOT EXISTS glia_links (
+  conversation_id TEXT PRIMARY KEY,
+  visitor_id TEXT NOT NULL UNIQUE,
+  visitor_token TEXT NOT NULL,
+  visitor_secret TEXT NOT NULL,
+  queue_ticket_id TEXT,
+  engagement_id TEXT UNIQUE,
+  operator_id TEXT,
+  status TEXT NOT NULL,
+  greeting TEXT NOT NULL,
+  first_sent_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS glia_seen_messages (
+  conversation_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  PRIMARY KEY (conversation_id, message_id)
+);
 CREATE TABLE IF NOT EXISTS trace (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,
@@ -294,5 +335,47 @@ export class Store {
         .all(after, filter.visitorId, filter.visitorId, limit) as unknown as GliaEventRow[];
     }
     return this.db.prepare("SELECT * FROM glia_events WHERE seq > ? ORDER BY seq DESC LIMIT ?").all(after, limit) as unknown as GliaEventRow[];
+  }
+
+  // Glia links (the bridge, M2)
+
+  createGliaLink(row: Pick<GliaLinkRow, "conversation_id" | "visitor_id" | "visitor_token" | "visitor_secret" | "greeting">): GliaLinkRow {
+    const now = this.now();
+    this.db
+      .prepare(
+        "INSERT INTO glia_links (conversation_id, visitor_id, visitor_token, visitor_secret, status, greeting, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)",
+      )
+      .run(row.conversation_id, row.visitor_id, row.visitor_token, row.visitor_secret, row.greeting, now, now);
+    return this.gliaLink(row.conversation_id)!;
+  }
+
+  gliaLink(conversationId: string): GliaLinkRow | undefined {
+    return this.db.prepare("SELECT * FROM glia_links WHERE conversation_id = ?").get(conversationId) as GliaLinkRow | undefined;
+  }
+
+  gliaLinkByVisitor(visitorId: string): GliaLinkRow | undefined {
+    return this.db.prepare("SELECT * FROM glia_links WHERE visitor_id = ?").get(visitorId) as GliaLinkRow | undefined;
+  }
+
+  gliaLinkByEngagement(engagementId: string): GliaLinkRow | undefined {
+    return this.db.prepare("SELECT * FROM glia_links WHERE engagement_id = ?").get(engagementId) as GliaLinkRow | undefined;
+  }
+
+  updateGliaLink(conversationId: string, fields: Partial<Pick<GliaLinkRow, "visitor_token" | "queue_ticket_id" | "engagement_id" | "operator_id" | "status" | "first_sent_at">>): void {
+    const keys = Object.keys(fields) as (keyof typeof fields)[];
+    if (keys.length === 0) return;
+    const sets = keys.map((k) => `${k} = ?`).join(", ");
+    const values = keys.map((k) => fields[k] as string | null);
+    this.db.prepare(`UPDATE glia_links SET ${sets}, updated_at = ? WHERE conversation_id = ?`).run(...values, this.now(), conversationId);
+  }
+
+  deleteGliaLink(conversationId: string): void {
+    this.db.prepare("DELETE FROM glia_links WHERE conversation_id = ?").run(conversationId);
+  }
+
+  /** Records a Glia message id for a conversation. False when it was already recorded. */
+  markGliaMessageSeen(conversationId: string, messageId: string): boolean {
+    const result = this.db.prepare("INSERT OR IGNORE INTO glia_seen_messages (conversation_id, message_id) VALUES (?, ?)").run(conversationId, messageId);
+    return Number(result.changes) > 0;
   }
 }

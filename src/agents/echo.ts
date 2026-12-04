@@ -3,6 +3,7 @@
 
 import type { CompanyAgent, ConversationApi, PaMessage } from "../poppy/conversations.ts";
 import type { ConversationRow } from "../store.ts";
+import { AGENT_DESCRIPTION } from "./description.ts";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -11,11 +12,8 @@ function truncate(text: string, max = 300): string {
 }
 
 export class EchoAgent implements CompanyAgent {
-  // A personal agent reads this to decide whether a conversation can help (PAP 8.1). It names what
-  // the GVAs will answer, so Muse calls the endpoint instead of reading the website. Until the bridge
-  // lands (M2) it promises more than this echo agent does. That is deliberate, for spike S1.
-  readonly description =
-    "Member service agent for Mesquite Ridge Credit Union, a demo credit union. Ask it about the Card Suite Lite app, accounts, cards, rates and branch services.";
+  // It promises more than this echo agent does. That is deliberate, for spike S1.
+  readonly description = AGENT_DESCRIPTION;
 
   private readonly replyDelayMs: number;
 

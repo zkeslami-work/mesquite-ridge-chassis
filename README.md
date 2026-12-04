@@ -5,20 +5,21 @@ This prototype lets Zach give instructions to his Muse personal agent and have t
 This service is the credit union's side. It hands each conversation to GVAs on the credit union's Glia site, and their tools reach a mock core banking API.
 
 ```
-Zach -> Muse --PAP--> this service --Glia Interactions API--> GVAs --tools--> this service's mock core
+Zach -> Muse --PAP--> this service --Glia engagement API--> GVAs --tools--> this service's mock core
 ```
 
 [docs/architecture.md](docs/architecture.md) has the full design. Fake data only.
 
-## Status on 2026-12-02
+## Status on 2026-12-04
 
 | Part | State |
 |---|---|
 | Website, `poppy.json`, tasks endpoint | Built. Tested locally |
-| Session JWT checks, conversation API, event log | Built. 31 tests pass. The PAP validator's offline check passes |
-| Test agent that repeats your message | Built. It stands in for the GVAs until the bridge exists |
-| M0 spike scripts for Glia | Built. Not yet run against Glia |
-| Bridge to Glia (M2), sign-in (M3), mock core (M4) | Not built |
+| Session JWT checks, conversation API, event log | Built. 48 tests pass, including the bridge. The PAP validator's offline check passes |
+| Test agent that repeats your message | Built. It answers when the Glia settings are missing |
+| M0 spikes | S2 failed at S2.4: production refuses the Interactions API state socket. S2b passed on Glia's older engagement API. S1, S3 and S4 not run |
+| Bridge to Glia (M2) | Built, signed out. Tested against a fake Glia. Not yet run live |
+| Sign-in (M3), mock core (M4) | Not built |
 | The three use cases (M5 to M7), front desk routing (M8) | Not built |
 | Render service, GitHub repo | Live at mesquite-ridge-cu.onrender.com, from the private repo. Glia webhook receiver at `/glia/webhooks` |
 
@@ -173,21 +174,40 @@ npm run pa -- signed-out --origin https://<host>
 
 Check: the validator reports no failed checks. The test agent prints the test agent's reply and `PASS`.
 
-### 8. Run the M0 spikes
+### 8. Turn on the Glia bridge
+
+The bridge hands each PAP conversation to the GVA. The service runs it when every Glia setting is present and its origin is https. Otherwise the test agent answers.
+
+1. On the Render service's Environment page, add these values from your `.env`:
+   - `GLIA_SITE_ID`
+   - `GLIA_SERVICE_KEY_ID` and `GLIA_SERVICE_KEY_SECRET`
+   - `GLIA_GVA_QUEUE_ID`
+   - `GLIA_GVA_OPERATOR_IDS`, the GVA's operator id. Spike S2b prints it as "The operator that took it".
+
+   `GLIA_WEBHOOK_SECRET` is already there from spike S2b.
+2. Click Manual Deploy, then "Deploy latest commit". The deploy log should say `agent: GliaAgent`.
+3. Ask the GVA through the test agent:
+   ```bash
+   npm run pa -- ask --origin https://<host> --text "How do I download the Card Suite Lite App"
+   ```
+
+Check: the test agent prints the GVA's answer and `PASS`. `https://<host>/console?c=<conversation id>` shows the Glia side: the engagement and the webhooks Glia sent.
+
+### 9. Run the M0 spikes
 
 Follow [docs/spike-results.md](docs/spike-results.md). It lists what each spike needs in `.env`, the command to run, and a table for the results.
 
-Run S2 first, then S3 and S4. S1 is step 9.
+S2 and S2b are done. Run S3 and S4 next. S1 is step 10.
 
 The spikes decide whether the plan holds. Later milestones add the Glia Function, the GIG tool configurations, the four GVAs and their workflows to this step. Their specs will live in `glia/`.
 
-### 9. Connect Muse
+### 10. Connect Muse
 
-Say to Muse: "Using Mesquite Ridge Credit Union at https://<host>, what are your branch hours?"
+Say to Muse: "Ask Mesquite Ridge Credit Union's agent at https://<host> how to download the Card Suite Lite App."
 
 Give Muse the URL. The page has `noindex`, so search will not find it.
 
-Check: Muse shows the test agent's reply. `https://<host>/console` shows Muse's requests, with its `client_id` and the `Poppy-Version` it sent. Record them in the S1 table.
+Check: Muse shows the GVA's answer, with the steps for the App Store and Google Play. `https://<host>/console` shows Muse's requests, with its `client_id` and the `Poppy-Version` it sent. Record them in the S1 table.
 
 ## The use cases
 
@@ -232,7 +252,8 @@ Variant: "I think my card was stolen." The GVA offers a person, and the conversa
 | `npm test` | Runs the tests |
 | `npm run typecheck` | Checks types |
 | `npm run validate -- check https://<host> --milestone interfaces` | Runs the PAP validator against a host |
-| `npm run pa -- signed-out --origin https://<host>` | Runs the scripted test agent |
+| `npm run pa -- signed-out --origin https://<host>` | Runs the scripted test agent. Any reply passes |
+| `npm run pa -- ask --origin https://<host> --text "..."` | Asks the GVA through the bridge. Fails if the test agent answers |
 | `npm run spike:s2 -- --text "..."` | Spike S2: one chat with a GVA through the Interactions API. Production refuses its state socket |
 | `npm run spike:s2b -- --text "..."` | Spike S2b: one chat with a GVA through the older engagement API, with webhooks to the service |
 | `npm run spike:s3-deploy` | Spike S3: deploys the `whoami` Function and its GIG endpoint |
@@ -242,7 +263,8 @@ Variant: "I think my card was stolen." The GVA offers a person, and the conversa
 
 ```
 src/            the service: config, store, HTTP, PAP session checks, conversations, site, console
-src/agents/     the test agent. The GVA bridge replaces it in M2
+src/agents/     the test agent, and the agent description both agents use
+src/glia/       the bridge: Glia client, webhook receiver, GliaAgent
 test/           tests, plus the scripted test personal agent in test/pa/
 scripts/spike/  M0 spike scripts for Glia
 glia/function/  Glia Function code
@@ -268,3 +290,7 @@ render.yaml     the Render Blueprint
 | S2 stops at S2.3 | The `connectors-web-chat` flag is off for the account | GVA chat replies go through the web chat connector, so S2 cannot pass. Discuss with Zach |
 | S2 stops at S2.6, last cause `queue_unstaffed` | No GVA staffs the queue, or the queue is closed | Check the queue's team in Glia Hub |
 | A socket refuses to open | Its ticket was used or is older than 120 seconds | The scripts fetch a new ticket for each connection. Run again |
+| The test agent answers instead of the GVA | A Glia setting is missing on the host, so the service started the test agent | The deploy log says `agent: EchoAgent`. Add the missing setting from step 8 and deploy |
+| "Our assistant didn't pick up this chat" | No `engagement.start` webhook arrived within 60 seconds | Check that `GLIA_WEBHOOK_SECRET` is the same on Render and in the S2b run. The console lists the webhooks received |
+| "No one at Mesquite Ridge could take this chat" | Glia sent `engagement.request.failure` | The queue is closed or no GVA staffs it. Check the queue's team in Glia Hub. The Render log names the reason |
+| A GVA message arrives with `author.type: human` | The GVA's operator id is not in `GLIA_GVA_OPERATOR_IDS` | Add it. The console's Glia side shows `operator_id` |

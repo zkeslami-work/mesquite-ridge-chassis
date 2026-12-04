@@ -40,6 +40,8 @@ export interface ConversationApi {
   authorization(conversationId: string, scope: string): void;
   get(conversationId: string): ConversationRow | undefined;
   eventsSince(conversationId: string, afterSeq: number): EventRow[];
+  /** Closes the conversation as if the Personal Agent had, including its Direct Conversation. */
+  closeConversation(conversationId: string): void;
 }
 
 /** The agent behind the endpoint. Each handler runs in the order requests were accepted (8.3). */

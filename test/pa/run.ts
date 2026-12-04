@@ -3,8 +3,12 @@
 //
 // Usage:
 //   npm run pa -- signed-out --origin https://mesquite-ridge-cu.onrender.com [--text "..."]
+//   npm run pa -- ask --origin https://mesquite-ridge-cu.onrender.com --text "How do I download the Card Suite Lite App"
 //
-// Scenarios so far: signed-out. The plan adds one per use case in later milestones
+// Scenarios so far:
+//   signed-out  any company reply passes, so it works with the echo agent too.
+//   ask         the reply must answer this request (as_of_request) and must not be the echo agent's.
+// The plan adds one per use case in later milestones
 // (sign-in, balances, transfer, transfer-declined, text-approval-refused, open-account,
 // dispute, dispute-fraud-handoff, cross-member).
 
@@ -44,6 +48,14 @@ function line(event: any): string {
 }
 
 async function signedOut(args: Args): Promise<boolean> {
+  return converse(args, false);
+}
+
+async function ask(args: Args): Promise<boolean> {
+  return converse(args, true);
+}
+
+async function converse(args: Args, strict: boolean): Promise<boolean> {
   const host = new URL(args.origin).host;
   const discovery = await fetch(`${args.origin}/.well-known/poppy.json`);
   if (discovery.status !== 200) {
@@ -63,7 +75,9 @@ async function signedOut(args: Args): Promise<boolean> {
   const pa = new TestPa({ identity, origin: args.origin, audience: companyIdentifier, userId: identity.userIds[companyIdentifier] ?? randomId("usr_") });
   console.log(`client_id   ${identity.clientId}`);
 
-  const started = await pa.start(args.text, { wait: 10 });
+  const requestId = randomId("msg_");
+  const startedAt = Date.now();
+  const started = await pa.start(args.text, { wait: 10 }, requestId);
   if (started.status !== 201) {
     console.error(`start returned ${started.status} ${JSON.stringify(started.body)}`);
     return false;
@@ -75,13 +89,29 @@ async function signedOut(args: Args): Promise<boolean> {
 
   const closed = await pa.action(conversationId, "close");
   console.log(`close       ${closed.status}`);
-  const replied = events.some((e: any) => e.type === "message" && e.message.role === "company");
-  if (!replied) console.error("No company reply arrived.");
-  return replied && closed.status === 202;
+  console.log(`took        ${((Date.now() - startedAt) / 1000).toFixed(1)} s until working was false`);
+  const company = events.filter((e: any) => e.type === "message" && e.message.role === "company");
+  if (company.length === 0) {
+    console.error("No company reply arrived.");
+    return false;
+  }
+  if (strict) {
+    const answer = company.find((e: any) => e.message.as_of_request === requestId);
+    if (!answer) {
+      console.error("No company reply answers this request (as_of_request).");
+      return false;
+    }
+    if (/Mesquite Ridge test agent/.test(answer.message.text ?? "")) {
+      console.error("The echo agent answered. Is the bridge running? Check the Glia settings on the host.");
+      return false;
+    }
+  }
+  return closed.status === 202;
 }
 
 const SCENARIOS: Record<string, (args: Args) => Promise<boolean>> = {
   "signed-out": signedOut,
+  ask,
 };
 
 const args = parse(process.argv.slice(2));

@@ -32,10 +32,26 @@ export function consoleData(store: Store): Record<string, unknown> {
   return { conversations: store.listConversations(50), trace: store.recentTrace(200) };
 }
 
+/** The bridge's link for a conversation and the Glia webhooks for it. Never the visitor token or secret. */
+function gliaData(store: Store, id: string): Record<string, unknown> | null {
+  const link = store.gliaLink(id);
+  if (!link) return null;
+  return {
+    visitor_id: link.visitor_id,
+    queue_ticket_id: link.queue_ticket_id,
+    engagement_id: link.engagement_id,
+    operator_id: link.operator_id,
+    status: link.status,
+    greeting: link.greeting,
+    first_sent_at: link.first_sent_at,
+    webhooks: store.gliaEvents({ visitorId: link.visitor_id }).map((e) => ({ received_at: e.received_at, event_type: e.event_type, payload: JSON.parse(e.payload_json) })),
+  };
+}
+
 export function conversationData(store: Store, id: string): Record<string, unknown> | null {
   const conversation = store.getConversation(id);
   if (!conversation) return null;
-  return { conversation, events: store.eventsAfter(id, 0, 10_000).map(eventToJson) };
+  return { conversation, events: store.eventsAfter(id, 0, 10_000).map(eventToJson), glia: gliaData(store, id) };
 }
 
 export function consolePage(store: Store, selected: string | null): string {
@@ -55,7 +71,8 @@ export function consolePage(store: Store, selected: string | null): string {
     )
     .join("");
   const eventsHtml = detail
-    ? `<h2>Conversation ${escapeHtml(selected)}</h2><pre>${escapeHtml(JSON.stringify(detail.events, null, 2))}</pre>`
+    ? `<h2>Conversation ${escapeHtml(selected)}</h2><pre>${escapeHtml(JSON.stringify(detail.events, null, 2))}</pre>` +
+      (detail.glia ? `<h2>Glia side</h2><pre>${escapeHtml(JSON.stringify(detail.glia, null, 2))}</pre>` : "")
     : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mesquite Ridge console</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15">

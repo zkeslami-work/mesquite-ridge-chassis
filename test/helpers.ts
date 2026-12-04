@@ -21,7 +21,9 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(options: { agent?: CompanyAgent; config?: Partial<Config> } = {}): Promise<Harness> {
+export async function startHarness(
+  options: { agent?: CompanyAgent; makeAgent?: (config: Config, store: Store) => CompanyAgent; config?: Partial<Config> } = {},
+): Promise<Harness> {
   let handler: ((req: any, res: any) => Promise<void>) | null = null;
   const server: Server = createServer((req, res) => {
     void handler!(req, res);
@@ -36,7 +38,8 @@ export async function startHarness(options: { agent?: CompanyAgent; config?: Par
     if (!documents.has(url)) throw new Error(`No test document at ${url}`);
     return structuredClone(documents.get(url));
   };
-  const app = createApp({ config, store, fetchJson, agent: options.agent ?? new EchoAgent({ replyDelayMs: 20 }) });
+  const agent = options.makeAgent?.(config, store) ?? options.agent ?? new EchoAgent({ replyDelayMs: 20 });
+  const app = createApp({ config, store, fetchJson, agent });
   handler = app.handle;
 
   async function newIdentity(name: string): Promise<PaIdentity> {

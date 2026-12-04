@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "./config.ts";
 import { consoleAuthorized, consoleData, consolePage, conversationData } from "./console.ts";
+import { isGliaEventSink } from "./glia/bridge.ts";
 import { parseGliaEvent, WEBHOOK_SECRET_HEADER, webhookAuthorized } from "./glia/webhooks.ts";
 import { header, HttpError, readJsonBody, sendJson, sendText } from "./http.ts";
 import { ConversationService, parseWait, type CompanyAgent } from "./poppy/conversations.ts";
@@ -145,6 +146,14 @@ export function createApp(deps: AppDeps): App {
         const { value } = await readJsonBody(req);
         const event = parseGliaEvent(value);
         const stored = store.addGliaEvent(event);
+        // Glia may send an event again. Only the first copy reaches the bridge.
+        if (stored && isGliaEventSink(deps.agent)) {
+          try {
+            deps.agent.handleGliaEvent(conversations, event);
+          } catch (error) {
+            console.error(`[bridge] ${event.event_type} failed:`, error instanceof Error ? error.message : error);
+          }
+        }
         status = 200;
         detail = stored ? event.event_type : `${event.event_type} (repeat)`;
         return sendJson(res, 200, { ok: true });
