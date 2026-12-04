@@ -17,24 +17,24 @@ Two words used below:
 
 ## What Glia's docs settle before any live run
 
-The internal findings note listed several Glia calls as unverified. Glia's own repositories document most of them.
+The plan listed several Glia calls as unverified. Glia's Interactions API docs answer most of them.
 
 These answers come from documents, not from a live run. The spikes still have to confirm them.
 
-| Question | Answer | Where it is written |
+| Question | Answer | Source |
 |---|---|---|
-| How does a server become a visitor? | `POST /sites/tokens` with a site API key gives a site `access_token`. `POST /visitors` with that token gives the visitor `id` and `access_token` | interaction-coordinator, `docs/external_api/guide.md` |
-| How does a chat start? | `POST /api/v2/interactions/inbound` with `site_id`, `criteria.queue_id`, chat medium and `capabilities.one_way_media_change_request: true`. It answers `202` with the interaction id | interaction-coordinator, `docs/external_api/endpoints/inbound.md` |
+| How does a server become a visitor? | `POST /sites/tokens` with a site API key gives a site `access_token`. `POST /visitors` with that token gives the visitor `id` and `access_token` | Interactions API guide |
+| How does a chat start? | `POST /api/v2/interactions/inbound` with `site_id`, `criteria.queue_id`, chat medium and `capabilities.one_way_media_change_request: true`. It answers `202` with the interaction id | Inbound endpoint docs |
 | Does `Idempotency-Key` stop a second interaction? | No. It is only logged. The bridge must de-duplicate retries itself | same page |
-| How does the visitor follow the interaction? | The state socket. A single-use ticket from `POST /api/v2/interactions/state/auth-tickets` opens it, and it lasts 120 seconds. The client joins the `interactions` topic | interaction-coordinator, `docs/external_api/connecting_to_the_state_socket.md` |
+| How does the visitor follow the interaction? | The state socket. A single-use ticket from `POST /api/v2/interactions/state/auth-tickets` opens it, and it lasts 120 seconds. The client joins the `interactions` topic | State socket docs |
 | Is there a trap on the state socket? | Yes. The client must never send a message on that channel. One message closes every state socket of that visitor | same page |
-| Where do chat messages flow? | The web chat connector socket. A ticket from `POST /api/v2/connections/web-chats/auth-tickets` opens it. The client joins `room:<room_id>` | web-chat-connector, `docs/websocket-protocol.md` |
+| Where do chat messages flow? | The web chat connector socket. A ticket from `POST /api/v2/connections/web-chats/auth-tickets` opens it. The client joins `room:<room_id>` | Web chat socket docs |
 | Does a new connection get the earlier messages? | Yes. Right after a join, the server pushes `interaction_entries` with the stored entries. Live entries arrive as `interaction_entry`, at least once, so the client drops repeated ids | same page |
-| How does the visitor send a message? | `POST /api/v2/interactions/{interaction_id}/rooms/{room_id}/entries` with `{"entry_type": "chat_message", "content": "..."}`. This endpoint has no docs yet. The body comes from Glia's reference client | interaction-coordinator, `priv/static/externals-api-v0.html` |
-| Is the web chat connector live in production US? | Yes, since at least 2026-10-23, but only for accounts with the `connectors-web-chat` flag on | web-chat-connector, `docs/production-readiness.md` |
-| How does the bridge tell a GVA reply from a person's reply? | Room entries mark both as `sender.kind: user`. The state socket marks a GVA participant as `kind: iva`. The bridge matches `sender.user.id` to the participant | web-chat-connector socket docs, and interaction-coordinator `docs/external_api/interaction_state.md` |
-| Is there a "GVA is typing" signal? | The room socket has `typing` events. Whether a GVA sends them is not documented | web-chat-connector socket docs |
-| How does the visitor end its part? | `POST /api/v2/interactions/{interaction_id}/participants/{own_participant_id}/actions` with `{"type": "leave"}` | interaction-coordinator, `docs/external_api/endpoints/participant_actions.md` |
+| How does the visitor send a message? | `POST /api/v2/interactions/{interaction_id}/rooms/{room_id}/entries` with `{"entry_type": "chat_message", "content": "..."}`. This endpoint has no docs yet. The body comes from Glia's reference client | Glia's reference client |
+| Is the web chat connector on for this account? | The visitor feature flag call answers it: `GET /api/v2/feature-flags?flag=connectors-web-chat` | S2.3 checks it |
+| How does the bridge tell a GVA reply from a person's reply? | Room entries mark both as `sender.kind: user`. The state socket marks a GVA participant as `kind: iva`. The bridge matches `sender.user.id` to the participant | Web chat socket docs, and the interaction state docs |
+| Is there a "GVA is typing" signal? | The room socket has `typing` events. Whether a GVA sends them is not documented | Web chat socket docs |
+| How does the visitor end its part? | `POST /api/v2/interactions/{interaction_id}/participants/{own_participant_id}/actions` with `{"type": "leave"}` | Participant actions docs |
 | Can the visitor side ask for a person? | No. `transfer_to_queue` is for a person or a GVA only. The plan's handoff stays: the bridge sends a message asking for a person, and the GVA transfers | same page |
 | Can a GVA transfer to another queue? | The API allows `transfer_to_queue` for an IVA participant. S4 checks that a GVA workflow does it | same page |
 | What rate limits apply per visitor? | Inbound: 10 per 60 seconds. Socket tickets: 10 per 60 seconds per address. Entries and other chat calls: 5 per second | the pages above |

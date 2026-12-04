@@ -1,11 +1,8 @@
 // Spike S2, also used for S4: one chat between a scripted visitor and a GVA, through Glia's
 // public Interactions API and the web chat connector, run end to end.
 //
-// Every call and socket follows Glia's own docs and reference client, read on 2026-12-02:
-//   salemove/interaction-coordinator  docs/external_api (guide, inbound, state socket, actions)
-//   salemove/interaction-coordinator  priv/static/externals-api-v0.html (reference client)
-//   salemove/web-chat-connector       docs/websocket-protocol.md and docs/http-api.md
-// The entries endpoint has no docs yet. Its body comes from the reference client:
+// Every call and socket follows Glia's Interactions API docs and web chat socket docs, read on
+// 2026-12-02. The entries endpoint has no docs yet. Its body comes from Glia's reference client:
 // {entry_type: "chat_message", content}.
 //
 // Usage:
