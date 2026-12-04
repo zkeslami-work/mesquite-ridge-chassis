@@ -49,6 +49,14 @@ export interface FakeGlia {
   dropOperatorWebhooks: boolean;
   /** When true, engagement.start is never sent. */
   dropStart: boolean;
+  /** The GVA's greeting, or null for a GVA that does not greet. */
+  greeting: string | null;
+  /**
+   * How long after engagement.start the greeting comes. Production greeted in the same second as
+   * a message sent right after the start (2026-12-04), so the default is later than the bridge's
+   * first send would be if it did not wait.
+   */
+  greetingDelayMs: number;
   /** Answers the next visitor-token call with 401 once, so the bridge renews the token. */
   expireNextVisitorToken: boolean;
   accept(ticketId: string): Promise<void>;
@@ -112,6 +120,8 @@ export async function startFakeGlia(): Promise<FakeGlia> {
     autoAccept: true,
     dropOperatorWebhooks: false,
     dropStart: false,
+    greeting: GREETING,
+    greetingDelayMs: 150,
     expireNextVisitorToken: false,
     async accept(ticketId) {
       const ticket = fake.tickets.get(ticketId)!;
@@ -123,7 +133,10 @@ export async function startFakeGlia(): Promise<FakeGlia> {
           engagement: { id: e.id, visitor_id: e.visitorId, engagement_request_id: ticketId, current_sub_engagement: { operator_id: e.operatorId } },
         });
       }
-      await addMessage(e, "operator", GVA_OPERATOR, GREETING);
+      if (fake.greeting !== null) {
+        await sleep(fake.greetingDelayMs);
+        await addMessage(e, "operator", GVA_OPERATOR, fake.greeting);
+      }
     },
     async fail(ticketId, reason) {
       const ticket = fake.tickets.get(ticketId)!;

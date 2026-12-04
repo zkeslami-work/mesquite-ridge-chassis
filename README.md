@@ -188,10 +188,10 @@ The bridge hands each PAP conversation to the GVA. The service runs it when ever
 2. Click Manual Deploy, then "Deploy latest commit". The deploy log should say `agent: GliaAgent`.
 3. Ask the GVA through the test agent:
    ```bash
-   npm run pa -- ask --origin https://<host> --text "How do I download the Card Suite Lite App"
+   npm run pa -- ask --origin https://<host> --text "How do I download the Card Suite Lite App" --expect "App Store"
    ```
 
-Check: the test agent prints the GVA's answer and `PASS`. `https://<host>/console?c=<conversation id>` shows the Glia side: the engagement and the webhooks Glia sent.
+Check: the test agent prints the GVA's answer and `PASS`. `--expect` makes it fail when only the greeting or an apology came back. `https://<host>/console?c=<conversation id>` shows the Glia side: the engagement and the webhooks Glia sent.
 
 ### 9. Run the M0 spikes
 
@@ -253,7 +253,7 @@ Variant: "I think my card was stolen." The GVA offers a person, and the conversa
 | `npm run typecheck` | Checks types |
 | `npm run validate -- check https://<host> --milestone interfaces` | Runs the PAP validator against a host |
 | `npm run pa -- signed-out --origin https://<host>` | Runs the scripted test agent. Any reply passes |
-| `npm run pa -- ask --origin https://<host> --text "..."` | Asks the GVA through the bridge. Fails if the test agent answers |
+| `npm run pa -- ask --origin https://<host> --text "..." --expect <regex>` | Asks the GVA through the bridge. Fails if the test agent answers, or if no reply matches `--expect` |
 | `npm run spike:s2 -- --text "..."` | Spike S2: one chat with a GVA through the Interactions API. Production refuses its state socket |
 | `npm run spike:s2b -- --text "..."` | Spike S2b: one chat with a GVA through the older engagement API, with webhooks to the service |
 | `npm run spike:s3-deploy` | Spike S3: deploys the `whoami` Function and its GIG endpoint |

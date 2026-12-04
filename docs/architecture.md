@@ -74,6 +74,7 @@ Each PAP conversation gets one Glia visitor and one engagement. The `glia_links`
 
 Decisions made with Zach on 2026-12-04:
 1. The bridge drops the GVA's greeting when a conversation starts with a message. Otherwise Muse gets two replies to one question. A Direct Conversation that opens with no message passes the greeting on.
+   - The bridge waits up to 8 seconds for the greeting before it sends the first message. In the first live run, it sent right after the start, and the GVA posted its greeting in the same second. The greeting reached Muse, and the turn ended before the answer came.
 2. When Glia ends the engagement, the PAP conversation closes. The GVA has lost the chat history by then, so carrying on in the same conversation would mislead Muse.
 3. The demo GVA has no known transfer to a staffed human queue. So the M2 handoff check is that the GVA explains. A real handoff waits until a human queue exists.
 4. `GLIA_GVA_OPERATOR_IDS` lists the GVA operators. Glia marks GVA and person messages alike as `operator`, and Glia's operator record has no GVA field. S2b saw one GVA on the queue.

@@ -37,7 +37,7 @@ describe("Glia bridge", () => {
         gliaQueueId: "queue-1",
         gliaGvaOperatorIds: [GVA_OPERATOR],
       },
-      makeAgent: (config, store) => createGliaAgent(config, store, { pollMs: 100, quietMs: 300, replyTimeoutMs: 2000, startTimeoutMs: 1500 }),
+      makeAgent: (config, store) => createGliaAgent(config, store, { pollMs: 100, quietMs: 300, replyTimeoutMs: 2000, startTimeoutMs: 1500, greetingTimeoutMs: 600 }),
     });
   });
 
@@ -68,6 +68,15 @@ describe("Glia bridge", () => {
     assert.equal(last.working, false);
     assert.deepEqual(fake.visitorMessages, [QUESTION]);
     assert.ok(fake.calls.some((c) => c.startsWith("GET /engagements/")), "the transcript was read too");
+  });
+
+  it("sends the first message anyway when the GVA does not greet", async () => {
+    fake.greeting = null;
+    const { events } = await ask();
+    assert.deepEqual(
+      replies(events).map((m) => m.text),
+      [`GVA answer to: ${QUESTION}`],
+    );
   });
 
   it("gets the reply from the transcript when Glia's webhook never arrives", async () => {

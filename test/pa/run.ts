@@ -3,11 +3,12 @@
 //
 // Usage:
 //   npm run pa -- signed-out --origin https://mesquite-ridge-cu.onrender.com [--text "..."]
-//   npm run pa -- ask --origin https://mesquite-ridge-cu.onrender.com --text "How do I download the Card Suite Lite App"
+//   npm run pa -- ask --origin https://mesquite-ridge-cu.onrender.com --text "How do I download the Card Suite Lite App" --expect "App Store"
 //
 // Scenarios so far:
 //   signed-out  any company reply passes, so it works with the echo agent too.
 //   ask         the reply must answer this request (as_of_request) and must not be the echo agent's.
+//               With --expect, it must also match that regular expression, so a greeting cannot pass.
 // The plan adds one per use case in later milestones
 // (sign-in, balances, transfer, transfer-declined, text-approval-refused, open-account,
 // dispute, dispute-fraud-handoff, cross-member).
@@ -19,19 +20,21 @@ interface Args {
   origin: string;
   text: string;
   dir: string;
+  expect: string;
 }
 
 function parse(argv: string[]): Args {
-  const args: Args = { scenario: "", origin: process.env.PUBLIC_ORIGIN ?? "", text: "What are your branch hours?", dir: ".poppy" };
+  const args: Args = { scenario: "", origin: process.env.PUBLIC_ORIGIN ?? "", text: "What are your branch hours?", dir: ".poppy", expect: "" };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--origin") args.origin = argv[++i] ?? "";
     else if (arg === "--text") args.text = argv[++i] ?? "";
     else if (arg === "--dir") args.dir = argv[++i] ?? "";
+    else if (arg === "--expect") args.expect = argv[++i] ?? "";
     else if (!arg.startsWith("--")) args.scenario = arg;
   }
   if (!args.scenario || !args.origin) {
-    console.error("usage: npm run pa -- <scenario> --origin https://<host> [--text \"...\"] [--dir .poppy]");
+    console.error("usage: npm run pa -- <scenario> --origin https://<host> [--text \"...\"] [--expect <regex>] [--dir .poppy]");
     process.exit(2);
   }
   args.origin = args.origin.replace(/\/+$/, "");
@@ -96,13 +99,17 @@ async function converse(args: Args, strict: boolean): Promise<boolean> {
     return false;
   }
   if (strict) {
-    const answer = company.find((e: any) => e.message.as_of_request === requestId);
-    if (!answer) {
+    const answers = company.filter((e: any) => e.message.as_of_request === requestId);
+    if (answers.length === 0) {
       console.error("No company reply answers this request (as_of_request).");
       return false;
     }
-    if (/Mesquite Ridge test agent/.test(answer.message.text ?? "")) {
+    if (answers.some((e: any) => /Mesquite Ridge test agent/.test(e.message.text ?? ""))) {
       console.error("The echo agent answered. Is the bridge running? Check the Glia settings on the host.");
+      return false;
+    }
+    if (args.expect && !answers.some((e: any) => new RegExp(args.expect, "i").test(e.message.text ?? ""))) {
+      console.error(`No reply to this request matches /${args.expect}/i.`);
       return false;
     }
   }

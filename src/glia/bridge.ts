@@ -41,6 +41,11 @@ export interface GliaAgentOptions {
   replyTimeoutMs?: number;
   /** How long to wait for engagement.start before giving up. Default 60 s. */
   startTimeoutMs?: number;
+  /**
+   * How long to wait for the GVA's greeting before the first message. Default 8 s. A GVA that does
+   * not greet costs this much once per conversation.
+   */
+  greetingTimeoutMs?: number;
 }
 
 /** What the webhook route passes on after storing an event the first time. */
@@ -77,8 +82,11 @@ export class GliaAgent implements CompanyAgent, GliaEventSink {
   private readonly quietMs: number;
   private readonly replyTimeoutMs: number;
   private readonly startTimeoutMs: number;
+  private readonly greetingTimeoutMs: number;
   private readonly signals = new EventEmitter();
   private readonly turns = new Map<string, Turn>();
+  /** Conversations whose GVA greeting has arrived and been dropped. */
+  private readonly greeted = new Set<string>();
 
   constructor(options: GliaAgentOptions) {
     this.store = options.store;
@@ -89,6 +97,7 @@ export class GliaAgent implements CompanyAgent, GliaEventSink {
     this.quietMs = options.quietMs ?? 3_000;
     this.replyTimeoutMs = options.replyTimeoutMs ?? 45_000;
     this.startTimeoutMs = options.startTimeoutMs ?? 60_000;
+    this.greetingTimeoutMs = options.greetingTimeoutMs ?? 8_000;
     this.signals.setMaxListeners(1000);
   }
 
@@ -131,6 +140,7 @@ export class GliaAgent implements CompanyAgent, GliaEventSink {
 
   async handleClose(_api: ConversationApi, conversation: ConversationRow): Promise<void> {
     const link = this.store.gliaLink(conversation.id);
+    this.greeted.delete(conversation.id);
     this.wake(conversation.id);
     if (!link || link.status === "ended" || link.status === "failed") return;
     // Mark it ended first, so the engagement.end webhook that follows changes nothing.
@@ -275,8 +285,10 @@ export class GliaAgent implements CompanyAgent, GliaEventSink {
   private async sendAndWait(api: ConversationApi, link: GliaLinkRow, turn: Turn, text: string): Promise<void> {
     const conversationId = link.conversation_id;
     try {
-      // Read what the GVA has said so far, so its greeting counts as seen before the first message.
-      if (link.greeting === "drop" && !link.first_sent_at) await this.readTranscript(api, conversationId);
+      // Decision 1. Production posted the greeting in the same second as a message sent right after
+      // the start (2026-12-04), so the two could not be told apart. Waiting for the greeting first
+      // settles the order.
+      if (link.greeting === "drop" && !link.first_sent_at) await this.waitForGreeting(api, conversationId);
       const sentAt = await this.withVisitorToken(conversationId, (token, l) =>
         this.client.sendMessage(token, l.engagement_id!, gliaMessageId(conversationId, turn.requestId), text),
       );
@@ -289,6 +301,25 @@ export class GliaAgent implements CompanyAgent, GliaEventSink {
       return;
     }
     await this.waitForReplies(api, conversationId, turn);
+  }
+
+  /** Waits until the GVA's greeting has arrived, by webhook or transcript, or greetingTimeoutMs passes. */
+  private async waitForGreeting(api: ConversationApi, conversationId: string): Promise<void> {
+    const deadline = Date.now() + this.greetingTimeoutMs;
+    for (;;) {
+      await this.readTranscript(api, conversationId).catch((error) => console.error(`[bridge] transcript read failed for ${conversationId}:`, errorText(error)));
+      if (this.greeted.has(conversationId)) {
+        this.greeted.delete(conversationId);
+        return;
+      }
+      if (api.get(conversationId)?.closed) return;
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        console.error(`[bridge] no greeting for ${conversationId} after ${this.greetingTimeoutMs} ms. Sending anyway`);
+        return;
+      }
+      await this.waitForSignal(conversationId, Math.min(this.pollMs, left));
+    }
   }
 
   /** Waits until the reply has been quiet for quietMs, or replyTimeoutMs passes with no reply. */
@@ -324,7 +355,12 @@ export class GliaAgent implements CompanyAgent, GliaEventSink {
     if (message.senderType !== "operator") return; // The visitor's own messages, and system messages.
     const link = this.store.gliaLink(conversationId);
     if (!link) return;
-    if (link.greeting === "drop" && isBefore(message.createdAt, link.first_sent_at)) return; // Decision 1.
+    if (link.greeting === "drop" && isBefore(message.createdAt, link.first_sent_at)) {
+      // Decision 1: the greeting. Tell a first send that waits for it.
+      if (link.first_sent_at === null) this.greeted.add(conversationId);
+      this.wake(conversationId);
+      return;
+    }
     const text = message.options.length > 0 ? `${message.content}\n\nOptions: ${message.options.join(", ")}` : message.content;
     if (!text.trim()) return;
     const operatorId = message.senderId ?? link.operator_id;
